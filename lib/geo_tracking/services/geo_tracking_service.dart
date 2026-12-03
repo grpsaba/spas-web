@@ -5,6 +5,7 @@ import 'package:spas_web/services/tenant_scope.dart';
 
 import '../models/geo_stats.dart';
 import '../models/mobile_event.dart';
+import '../models/phone_versions.dart';
 import '../models/pointing_duration.dart';
 import '../models/visit_duration_estimator.dart';
 
@@ -13,9 +14,19 @@ class GeoStatsLoadResult {
     required this.report,
     required this.truncatedCollections,
     required this.warnings,
+    this.phoneVersions,
+    this.phoneVersionsTruncated = false,
   });
 
   final GeoStatsReport report;
+
+  /// « Versions des téléphones » from `mobile_events`; null when the journal
+  /// could not be read (see [warnings]).
+  final PhoneVersionsReport? phoneVersions;
+
+  /// True when only the most recent [GeoTrackingService.maxDocsPerCollection]
+  /// actions of the period were read.
+  final bool phoneVersionsTruncated;
 
   /// Collections whose query hit [GeoTrackingService.maxDocsPerCollection].
   final List<String> truncatedCollections;
@@ -167,11 +178,14 @@ class GeoTrackingService {
         _readRange(collection, dateField, start, end,
             truncated: truncated, warnings: warnings);
 
+    // Started with the other reads; never fails (errors go to warnings).
+    final versionsFuture = _readPhoneVersionEvents(start, end, warnings);
     final results = await Future.wait([
       read('sitePointings', 'datetimestamp'),
       read('zonePointings', 'datetimestamp'),
       read('error_logs', 'timestamp'),
     ]);
+    final versionEvents = await versionsFuture;
 
     final pointings = <GeoPointingRecord>[
       ...results[0].map((d) =>
@@ -189,7 +203,36 @@ class GeoTrackingService {
           GeoStatsReport.aggregate(pointings: pointings, attempts: attempts),
       truncatedCollections: truncated,
       warnings: warnings,
+      phoneVersions: versionEvents == null
+          ? null
+          : PhoneVersionsReport.fromEvents(versionEvents),
+      phoneVersionsTruncated:
+          (versionEvents?.length ?? 0) >= maxDocsPerCollection,
     );
+  }
+
+  /// The most recent actions of [start, end) (newest first, at most
+  /// [maxDocsPerCollection]) for « Versions des téléphones ». Same query as
+  /// the unfiltered journal (tenant + timestamp), so no new index.
+  /// Null on failure, added to [warnings].
+  Future<List<MobileEvent>?> _readPhoneVersionEvents(
+      DateTime start, DateTime end, List<String> warnings) async {
+    try {
+      final snapshot = await TenantScope.getQuery(
+        'GeoTracking.phoneVersions',
+        TenantScope.applyToQuery(_firestore.collection(MobileEvent.collection))
+            .where('timestamp', isGreaterThanOrEqualTo: start)
+            .where('timestamp', isLessThan: end)
+            .orderBy('timestamp', descending: true)
+            .limit(maxDocsPerCollection),
+      );
+      return snapshot.docs
+          .map((doc) => MobileEvent.fromMap(doc.id, doc.data()))
+          .toList();
+    } catch (error) {
+      warnings.add('${MobileEvent.collection} : $error');
+      return null;
+    }
   }
 
   /// Pointings of [start, end) with their duration: `pointingDuration` when

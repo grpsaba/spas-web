@@ -89,7 +89,7 @@ class ErrorLogPhoneAttemptCard extends StatelessWidget {
   final ErrorLog log;
 
   static bool hasContent(ErrorLog log) =>
-      log.appVersion != null ||
+      log.appVersionLabel != null ||
       log.device != null ||
       log.visitId != null ||
       log.hasAttemptInfo ||
@@ -104,8 +104,8 @@ class ErrorLogPhoneAttemptCard extends StatelessWidget {
       title: 'Téléphone et essai GPS',
       icon: Icons.phone_android,
       children: [
-        if (log.appVersion != null)
-          _FactRow('Version de l\'app', log.appVersion!),
+        if (log.appVersionLabel != null)
+          _FactRow('Version de l\'app', log.appVersionLabel!),
         if (device != null) ...[
           _FactRow('Téléphone', device.modelLabel),
           if (device.os != null) _FactRow('Système', device.os!),

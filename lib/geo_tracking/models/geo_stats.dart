@@ -1,5 +1,6 @@
 import 'package:spas_web/error_logs/models/error_log_model.dart';
 import 'package:spas_web/error_logs/models/geo_diagnostic.dart';
+import 'package:spas_web/models/app_version.dart';
 import 'package:spas_web/models/pointing_method.dart';
 
 class GeoRole {
@@ -35,6 +36,7 @@ class GeoPointingRecord {
     this.method,
     this.deviceModel,
     this.appVersion,
+    this.patchNumber,
   });
 
   final String personKey;
@@ -45,6 +47,9 @@ class GeoPointingRecord {
   final PointingMethod? method;
   final String? deviceModel;
   final String? appVersion;
+
+  /// Shorebird patch (« correctif »), null without patch.
+  final int? patchNumber;
 
   factory GeoPointingRecord.fromDocument(
     Map<String, dynamic> data, {
@@ -60,6 +65,7 @@ class GeoPointingRecord {
       method: PointingMethodInfo.fromDocument(data)?.method,
       deviceModel: DeviceInfoView.fromMap(data['deviceInfo'])?.modelLabel,
       appVersion: _text(data['appVersion']),
+      patchNumber: AppVersionInfo.parsePatchNumber(data['patchNumber']),
     );
   }
 }
@@ -73,6 +79,7 @@ class GeoAttemptRecord {
     required this.outcome,
     this.deviceModel,
     this.appVersion,
+    this.patchNumber,
   });
 
   final String personKey;
@@ -81,6 +88,9 @@ class GeoAttemptRecord {
   final String outcome;
   final String? deviceModel;
   final String? appVersion;
+
+  /// Shorebird patch (« correctif »), null without patch.
+  final int? patchNumber;
 
   /// Null for logs that are not geolocation attempts (older app versions).
   static GeoAttemptRecord? fromErrorLog(ErrorLog log) {
@@ -93,6 +103,7 @@ class GeoAttemptRecord {
       outcome: outcome,
       deviceModel: log.device?.modelLabel,
       appVersion: log.appVersion,
+      patchNumber: log.patchNumber,
     );
   }
 }
@@ -184,8 +195,10 @@ class GeoStatsReport {
           label, () => GeoStatsRow(key: label, label: label));
     }
 
-    GeoStatsRow version(String? appVersion) {
-      final label = appVersion ?? unknownVersionLabel;
+    /// « 1.8.0+18 · correctif 2 » is its own row, next to « 1.8.0+18 ».
+    GeoStatsRow version(String? appVersion, int? patchNumber) {
+      final label =
+          AppVersionInfo.label(appVersion, patchNumber) ?? unknownVersionLabel;
       return versions.putIfAbsent(
           label, () => GeoStatsRow(key: label, label: label));
     }
@@ -194,7 +207,7 @@ class GeoStatsReport {
       for (final row in [
         person(p.personKey, p.personName, p.role),
         device(p.deviceModel),
-        version(p.appVersion),
+        version(p.appVersion, p.patchNumber),
         totals,
       ]) {
         row.addPointing(p.method);
@@ -204,7 +217,7 @@ class GeoStatsReport {
       for (final row in [
         person(a.personKey, a.personName, a.role),
         device(a.deviceModel),
-        version(a.appVersion),
+        version(a.appVersion, a.patchNumber),
         totals,
       ]) {
         row.addAttempt(a.outcome);

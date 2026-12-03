@@ -417,7 +417,7 @@ class ErrorLogProvider extends ChangeNotifier {
   String exportToCsv() {
     final buffer = StringBuffer();
     buffer.writeln(
-        'Date,Type,Error Type,Role,Acteur,Zone,Site/Agent,Message,Distance,Platform,Resolved,Resolved By,Resolved At,App Version,Phone,Visit,Attempt,Attempt Outcome,Attempt Duration Ms');
+        'Date,Type,Error Type,Role,Acteur,Zone,Site/Agent,Message,Distance,Platform,Resolved,Resolved By,Resolved At,App Version,Patch Number,Phone,Visit,Attempt,Attempt Outcome,Attempt Duration Ms');
 
     for (final log in filteredLogs) {
       final date =
@@ -441,6 +441,7 @@ class ErrorLogProvider extends ChangeNotifier {
         log.resolvedBy ?? '',
         resolvedAt,
         log.appVersion ?? '',
+        log.patchNumber?.toString() ?? '',
         (log.device?.fullLabel ?? '').replaceAll(',', ' '),
         log.visitId ?? '',
         log.attemptNumber?.toString() ?? '',

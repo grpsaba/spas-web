@@ -1,5 +1,6 @@
 import 'package:spas_web/error_logs/models/geo_diagnostic.dart';
 import 'package:spas_web/model.dart' show dateTimeFromJsonValue;
+import 'package:spas_web/models/app_version.dart';
 import 'package:spas_web/models/pointing_method.dart';
 
 import 'pointing_duration.dart';
@@ -20,6 +21,7 @@ class MobileEvent {
     this.userName,
     this.tenantId,
     this.appVersion,
+    this.patchNumber,
     this.device,
     this.isOnline,
     this.data = const {},
@@ -44,6 +46,10 @@ class MobileEvent {
   final String? userName;
   final String? tenantId;
   final String? appVersion;
+
+  /// Shorebird patch (« correctif ») running on the phone; null when no
+  /// patch is installed or the app is older than the field.
+  final int? patchNumber;
   final DeviceInfoView? device;
   final bool? isOnline;
   final Map<String, dynamic> data;
@@ -68,6 +74,7 @@ class MobileEvent {
       userName: text('userName'),
       tenantId: text('tenantId'),
       appVersion: text('appVersion'),
+      patchNumber: AppVersionInfo.parsePatchNumber(json['patchNumber']),
       device: DeviceInfoView.fromMap(json['deviceInfo']),
       isOnline: json['isOnline'] is bool ? json['isOnline'] as bool : null,
       data: asStringMap(json['data']) ?? const {},
@@ -78,6 +85,9 @@ class MobileEvent {
   DateTime? get time => clientTimestamp ?? timestamp;
 
   String get label => MobileEventLabels.label(event);
+
+  /// « 1.8.0+18 · correctif 2 », « 1.8.0+18 » without patch.
+  String? get appVersionLabel => AppVersionInfo.label(appVersion, patchNumber);
 
   /// Label with its key figure: « Pointage enregistré · 1 min 05 s »,
   /// « Essai GPS terminé · Photo choisie pendant la recherche ».
@@ -93,6 +103,14 @@ class MobileEvent {
         return outcome == AttemptOutcome.photoChosen
             ? '$label · ${AttemptOutcome.label(outcome)}'
             : label;
+      case CodePushEvents.checked:
+        final status = CodePushEvents.statusLabel(data['status']);
+        return status == null ? label : '$label · $status';
+      case CodePushEvents.downloaded:
+        final patch = AppVersionInfo.parsePatchNumber(data['patchNumber']);
+        return patch == null
+            ? label
+            : '$label · ${AppVersionInfo.patchLabel(patch)}';
       default:
         return label;
     }
@@ -143,9 +161,68 @@ class MobileEventLabels {
     'gps_health': 'État du GPS',
     'gps_first_fix': 'Première position',
     'gps_stream_restarted': 'GPS relancé',
+    CodePushEvents.checked: 'Recherche de correctif',
+    CodePushEvents.downloaded: 'Correctif téléchargé',
   };
 
   static String label(String event) => known[event] ?? event;
+}
+
+/// Shorebird patch (« correctif ») events sent by the phone.
+class CodePushEvents {
+  /// `data.status`: upToDate | outdated | restartRequired | unavailable |
+  /// offline.
+  static const String checked = 'code_push_checked';
+
+  /// `data.patchNumber`: the patch downloaded, applied at the next restart.
+  static const String downloaded = 'code_push_downloaded';
+
+  static const String upToDate = 'upToDate';
+  static const String outdated = 'outdated';
+  static const String restartRequired = 'restartRequired';
+  static const String unavailable = 'unavailable';
+  static const String offline = 'offline';
+
+  /// Short status for titles and tables: « à jour », « redémarrage
+  /// nécessaire »… ; unknown values as-is, null when absent.
+  static String? statusLabel(Object? status) {
+    final value = status?.toString().trim();
+    if (value == null || value.isEmpty) return null;
+    switch (value) {
+      case upToDate:
+        return 'à jour';
+      case outdated:
+        return 'correctif disponible';
+      case restartRequired:
+        return 'redémarrage nécessaire';
+      case unavailable:
+        return 'vérification indisponible';
+      case offline:
+        return 'hors ligne';
+      default:
+        return value;
+    }
+  }
+
+  /// Sentence for the journal details.
+  static String statusDetail(String status) {
+    switch (status) {
+      case upToDate:
+        return 'Application à jour : aucun nouveau correctif';
+      case outdated:
+        return 'Un nouveau correctif est disponible';
+      case restartRequired:
+        return 'Correctif téléchargé : redémarrer l\'application pour '
+            'l\'appliquer';
+      case unavailable:
+        return 'Vérification des correctifs indisponible sur cette '
+            'installation';
+      case offline:
+        return 'Hors ligne : vérification des correctifs impossible';
+      default:
+        return 'Statut : $status';
+    }
+  }
 }
 
 /// French details of the events whose `data` has a known shape.
@@ -165,6 +242,21 @@ class MobileEventDetails {
       case 'gps_stream_restarted':
         final reason = _text(data['reason']);
         return reason == null ? null : 'Raison : $reason';
+      case CodePushEvents.checked:
+        final status = _text(data['status']);
+        if (status == null) return null;
+        return _join([
+          CodePushEvents.statusDetail(status),
+          ..._rest(data, const {'status'}),
+        ]);
+      case CodePushEvents.downloaded:
+        final patch = AppVersionInfo.parsePatchNumber(data['patchNumber']);
+        if (patch == null) return null;
+        return _join([
+          'Correctif $patch téléchargé : il s\'appliquera au prochain '
+              'redémarrage de l\'application',
+          ..._rest(data, const {'patchNumber'}),
+        ]);
       case 'geo_attempt_finished':
         final outcome = _text(data['outcome']);
         final duration = _num(data['durationMs']);

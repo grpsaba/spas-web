@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:spas_web/administration/home.dart';
 import 'package:spas_web/model.dart';
+import 'package:spas_web/models/app_version.dart';
 import 'package:spas_web/pointage_redesign/presentation/design_system.dart';
 import 'package:spas_web/services/access_control.dart';
 import 'package:spas_web/services/supervisor.dart';
@@ -12,12 +13,13 @@ import 'models/mobile_event.dart';
 import 'pointing_duration_tab.dart';
 import 'services/geo_tracking_service.dart';
 import 'widgets/geo_common.dart';
+import 'widgets/phone_versions_card.dart';
 
 export 'widgets/geo_common.dart' show defaultGeoRange;
 
 /// "Suivi géolocalisation": per person / phone / app version stats of the
-/// pointing methods, the duration of the pointings and the journal of mobile
-/// actions. Read only.
+/// pointing methods, the versions (and Shorebird patches) of the phones, the
+/// duration of the pointings and the journal of mobile actions. Read only.
 class GeoTrackingPage extends StatelessWidget {
   const GeoTrackingPage({super.key});
 
@@ -207,6 +209,11 @@ class _GeoStatsTabState extends State<GeoStatsTab>
         title: 'Par version de l\'app',
         firstColumn: 'Version',
         rows: report.byAppVersion,
+      ),
+      const SizedBox(height: PointageSpacing.lg),
+      PhoneVersionsCard(
+        report: result.phoneVersions,
+        truncated: result.phoneVersionsTruncated,
       ),
     ];
   }
@@ -554,8 +561,9 @@ class MobileEventsTable extends StatelessWidget {
                 DataCell(Text(
                   [
                     if (e.device != null) e.device!.modelLabel,
-                    if (e.appVersion != null) 'v${e.appVersion}',
-                  ].join(' · '),
+                    AppVersionInfo.label(e.appVersion, e.patchNumber,
+                        prefix: 'v'),
+                  ].whereType<String>().join(' · '),
                   style: PointageTextStyles.caption,
                 )),
               ]),

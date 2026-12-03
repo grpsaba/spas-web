@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:spas_web/models/app_version.dart';
 
 import 'geo_diagnostic.dart';
 
@@ -44,6 +45,9 @@ class ErrorLog {
 
   // Mobile app / phone (v1.7+) and geolocation attempt fields.
   final String? appVersion;
+
+  /// Shorebird patch (« correctif ») of the phone, null without patch.
+  final int? patchNumber;
   final Map<String, dynamic>? deviceInfo;
   final Map<String, dynamic>? geoDiagnostic;
   final String? visitId;
@@ -86,6 +90,7 @@ class ErrorLog {
     this.resolvedAt,
     this.resolvedBy,
     this.appVersion,
+    this.patchNumber,
     this.deviceInfo,
     this.geoDiagnostic,
     this.visitId,
@@ -149,6 +154,7 @@ class ErrorLog {
       resolvedAt: _parseDateTime(data['resolvedAt']),
       resolvedBy: data['resolvedBy'],
       appVersion: _parseText(data['appVersion']),
+      patchNumber: AppVersionInfo.parsePatchNumber(data['patchNumber']),
       deviceInfo: asStringMap(data['deviceInfo']),
       geoDiagnostic: asStringMap(data['geoDiagnostic']),
       visitId: _parseText(data['visitId']),
@@ -202,6 +208,7 @@ class ErrorLog {
       'resolvedAt': resolvedAt != null ? Timestamp.fromDate(resolvedAt!) : null,
       'resolvedBy': resolvedBy,
       'appVersion': appVersion,
+      'patchNumber': patchNumber,
       'deviceInfo': deviceInfo,
       'geoDiagnostic': geoDiagnostic,
       'visitId': visitId,
@@ -275,10 +282,15 @@ class ErrorLog {
     ].join(' · ');
   }
 
-  /// "v1.7.0+16 · Tecno KG5" for the list rows.
+  /// « 1.8.0+18 · correctif 2 », « 1.8.0+18 » without patch.
+  String? get appVersionLabel => AppVersionInfo.label(appVersion, patchNumber);
+
+  /// "v1.7.0+16 · Tecno KG5" (« v1.8.0+18 · correctif 2 · Tecno KG5 » with a
+  /// patch) for the list rows.
   String? get appAndDeviceLabel {
+    final version = AppVersionInfo.label(appVersion, patchNumber, prefix: 'v');
     final parts = [
-      if (appVersion != null) 'v$appVersion',
+      if (version != null) version,
       if (device != null) device!.modelLabel,
     ];
     return parts.isEmpty ? null : parts.join(' · ');
@@ -462,6 +474,7 @@ class ErrorLog {
       resolvedAt: resolvedAt,
       resolvedBy: resolvedBy,
       appVersion: appVersion,
+      patchNumber: patchNumber,
       deviceInfo: deviceInfo,
       geoDiagnostic: geoDiagnostic,
       visitId: visitId,
