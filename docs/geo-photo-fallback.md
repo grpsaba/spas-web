@@ -80,6 +80,42 @@ index de la table ci-dessous).
 Aperçus régénérés avec `flutter test tool/preview_pointing_durations_test.dart`
 (données fictives de `test/geo_tracking/duration_fixtures.dart`).
 
+### Correctifs Shorebird (« correctif »)
+
+Les nouvelles versions de l'app écrivent `patchNumber` (entier, absent sans
+correctif) à côté de `appVersion` dans `mobile_events`, `error_logs`,
+`sitePointings` et `zonePointings`. Partout où le web affiche la version
+(journal des actions mobiles, liste et détail des erreurs de pointage,
+statistiques « Par version de l'app », export CSV des erreurs : colonne
+`Patch Number`), elle devient « 1.8.0+18 · correctif 2 » ; sans
+`patchNumber`, l'affichage ne change pas. Code commun :
+`lib/models/app_version.dart`.
+
+Le filtre « Version de l'app » des erreurs reste sur `appVersion` seul
+(requête Firestore inchangée, pas de nouvel index).
+
+Journal : `code_push_checked` → « Recherche de correctif · à jour /
+correctif disponible / redémarrage nécessaire / vérification indisponible /
+hors ligne » ; `code_push_downloaded` → « Correctif téléchargé · correctif N »
+(appliqué au prochain redémarrage).
+
+**Versions des téléphones** (onglet Statistiques, en bas,
+`lib/geo_tracking/widgets/phone_versions_card.dart`) : une ligne par personne
+avec la dernière version + correctif vus dans `mobile_events` sur la période,
+le téléphone, l'heure de la dernière action et l'état des mises à jour
+(dernier `code_push_checked`, ou « correctif N téléchargé, redémarrage
+nécessaire » quand un `code_push_downloaded` est plus récent que le correctif
+en cours). En tête : la version la plus récente vue et combien de personnes
+l'ont ; les personnes en retard sont listées d'abord. Lecture : les 5000
+actions les plus récentes de la période (même requête que le journal sans
+filtre, index `tenantId` + `timestamp` déjà listé ci-dessous). Une personne
+qui n'a rien envoyé sur la période n'apparaît pas.
+
+![Versions des téléphones (données fictives)](images/phone-versions.png)
+
+Aperçu régénéré avec `flutter test tool/preview_phone_versions_test.dart`
+(données fictives de `test/geo_tracking/phone_versions_fixtures.dart`).
+
 ## À faire par le propriétaire
 
 ### 1. Règles Firestore
