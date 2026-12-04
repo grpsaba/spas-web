@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../model.dart';
 import '../services/access_control.dart';
+import '../services/Categorietool.dart';
 import '../services/department_scope.dart';
 import '../services/tenant_scope.dart';
 import 'installation_order.dart';
@@ -138,7 +139,8 @@ class InstallationService {
   }
 
   bool canEdit(InstallationOrder order) => canReview
-      ? order.status.reviewerCanEdit
+      ? order.status.reviewerCanEdit ||
+          order.status == InstallationStatus.approved
       : canAdd && order.authorUid == actor['uid'] && order.status.authorCanEdit;
 
   Stream<List<InstallationOrder>> watchAll() {
@@ -186,8 +188,10 @@ class InstallationService {
         _require(canEdit(current));
         _sameVersion(current, order);
         _require(order.tenantId == current.tenantId);
-        if (current.status == InstallationStatus.submitted) {
-          final errors = order.validate();
+        if (current.status == InstallationStatus.submitted ||
+            current.status == InstallationStatus.approved) {
+          final errors = order.validate(
+              forApproval: current.status == InstallationStatus.approved);
           if (errors.isNotEmpty) throw StateError(errors.join('\n'));
         }
       }
@@ -201,11 +205,20 @@ class InstallationService {
         ..['bonNumber'] = current?.bonNumber ?? ''
         ..['siteId'] = current?.siteId
         ..['attachments'] = current?.attachments ?? [];
-      transaction.set(ref, data);
+      if (current == null) {
+        transaction.set(ref, data);
+      } else {
+        transaction.update(ref, data);
+      }
       transaction.set(
           ref.collection('events').doc(),
-          _event(current == null ? 'created' : 'updated',
-              current == null ? 'Fiche créée' : 'Informations mises à jour'));
+          _event(
+              current == null ? 'created' : 'updated',
+              current == null
+                  ? 'Fiche créée'
+                  : current.status == InstallationStatus.approved
+                      ? 'Bon validé modifié'
+                      : 'Informations mises à jour'));
     });
     return one(order.id);
   }
@@ -332,8 +345,7 @@ class InstallationService {
         .add(_event('comment', message.trim()));
   }
 
-  // Reference lists change rarely: they are read once for a few minutes
-  // instead of at every opening of a request (whole catalogue included).
+  // Zones and supervisors are cached. Equipment follows the live catalogue.
   static final _optionsCache = <String, _CachedOptions>{};
   static const _optionsLifetime = Duration(minutes: 10);
 
@@ -370,7 +382,6 @@ class InstallationService {
               .collection('Supervisors')
               .where('tenantId', isEqualTo: order.tenantId))
           .get(),
-      _db.collection('categorieTools').get(),
     ]);
     List<InstallationOption> map(
             int index, String Function(Map<String, dynamic>) label) =>
@@ -384,9 +395,19 @@ class InstallationService {
       'zones': map(0, (data) => data['name'] as String? ?? ''),
       'supervisors':
           map(1, (data) => '${data['firstName']} ${data['lastName']}'),
-      'catalog': installationCatalogOptions(
-          {for (final doc in results[2].docs) doc.id: doc.data()}, departments),
     };
+  }
+
+  CollectionReference<Map<String, dynamic>> get _equipment =>
+      _db.collection(CategorieToolService.collectionName);
+
+  Stream<List<InstallationOption>> watchEquipmentCatalog(
+      InstallationOrder order) {
+    _scope(order);
+    final allowedDepartments = departments;
+    return _equipment.snapshots().map((snapshot) => installationCatalogOptions(
+        {for (final doc in snapshot.docs) doc.id: doc.data()},
+        allowedDepartments));
   }
 
   Future<InstallationOption> createEquipment(
@@ -398,7 +419,20 @@ class InstallationService {
     if (label.isEmpty || label.contains('/') || label.length > 120) {
       throw StateError('Nom invalide (sans /, 120 max)');
     }
-    final ref = _db.collection('categorieTools').doc(label);
+    final matches = await _equipment.where('label', isEqualTo: label).get();
+    if (matches.docs.isNotEmpty) {
+      final matchingDepartment = matches.docs
+          .where((doc) => departmentIdFromJson(doc.data()) == departmentId);
+      if (matchingDepartment.isEmpty) {
+        throw StateError('Nom déjà pris par une autre prestation');
+      }
+      final available = installationCatalogOptions(
+          {for (final doc in matchingDepartment) doc.id: doc.data()},
+          [departmentId]);
+      if (available.isEmpty) throw StateError('Équipement inactif.');
+      return available.first;
+    }
+    final ref = _equipment.doc(label);
     final data = {
       'label': label,
       'tenantId': order.tenantId,
@@ -409,19 +443,28 @@ class InstallationService {
         'active': true
       }
     };
-    await _transaction((transaction) async {
+    return _transaction((transaction) async {
       final existing = await transaction.get(ref);
       if (existing.exists) {
         final value = existing.data()!;
-        if (departmentIdFromJson(value) != departmentId) {
-          throw StateError('Nom déjà pris par l’autre prestation');
+        if ((value['label'] as String? ?? ref.id).trim() != label) {
+          throw StateError('Ce libellé est déjà utilisé comme identifiant.');
         }
-      } else {
-        transaction.set(ref, data);
+        return _existingEquipment(ref.id, value, departmentId);
       }
+      transaction.set(ref, data);
+      return InstallationOption(ref.id, label, data);
     });
-    _optionsCache.clear();
-    return InstallationOption(ref.id, label, data);
+  }
+
+  InstallationOption _existingEquipment(
+      String id, Map<String, dynamic> data, String departmentId) {
+    if (departmentIdFromJson(data) != departmentId) {
+      throw StateError('Nom déjà pris par une autre prestation');
+    }
+    final options = installationCatalogOptions({id: data}, [departmentId]);
+    if (options.isEmpty) throw StateError('Équipement inactif.');
+    return options.single;
   }
 
   Future<InstallationOrder> attach(

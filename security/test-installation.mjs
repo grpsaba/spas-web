@@ -297,6 +297,28 @@ test('Installation workflow permissions and atomic finalization', async t => {
     assert.equal((await read(counterPath)).lastNumber, 31503);
     await expectCommit('review', writes, 403);
   });
+  await t.test('responsible user and administrator can edit an approved order in place', async () => {
+    const path = 'siteInstallationOrders/order1';
+    const correction = {...order, revision: order.revision + 1,
+      equipment: [{...order.equipment[0], quantity: 5}]};
+    for (const uid of ['writer', 'viewer', 'sup1', 'outsider', 'cleaner']) {
+      await expectCommit(uid, [write(path, correction, ['updatedAt'])], 403);
+    }
+    for (const patch of [{bonNumber: '99'}, {equipment: []}, {departmentId: 'cleaning'}]) {
+      await expectCommit('review', [write(path, {...correction, ...patch}, ['updatedAt'])], 403);
+    }
+    await expectCommit('review', [write(path, correction, ['updatedAt']),
+      write(`${path}/events/approved-edit`, {...event('review', 'Bon validé modifié'), kind: 'updated'}, ['at'])]);
+    order = await read(path);
+    assert.equal(order.equipment[0].quantity, 5);
+    assert.equal((await read(`${path}/events/approved-edit`)).kind, 'updated');
+    await expectCommit('admin', [write(path, {...order, address: 'Sotuba ACI', revision: order.revision + 1}, ['updatedAt'])]);
+    order = await read(path);
+    assert.equal(order.address, 'Sotuba ACI');
+    assert.equal(order.status, 'approved');
+    assert.equal(order.bonNumber, '31503');
+    assert.equal((await read(counterPath)).lastNumber, 31503);
+  });
   await t.test('corrections and reapproval preserve the assigned number without another increment', async () => {
     await expectCommit('review', [write('siteInstallationOrders/order1', {...order, status: 'changesRequested', revision: order.revision + 1}, ['updatedAt'])]);
     order = await read('siteInstallationOrders/order1');
@@ -316,6 +338,8 @@ test('Installation workflow permissions and atomic finalization', async t => {
       await expectCommit('sup1', [write('siteInstallationOrders/order1', {...order, status, revision: order.revision + 1}, ['updatedAt'])], 403);
       await expectCommit('review', [write('siteInstallationOrders/order1', {...order, status, revision: order.revision + 1}, ['updatedAt'])]);
       order = await read('siteInstallationOrders/order1');
+      await expectCommit('review', [write('siteInstallationOrders/order1',
+        {...order, address: 'Autre adresse', revision: order.revision + 1}, ['updatedAt'])], 403);
     }
   });
   await t.test('simultaneous approvals across companies share one sequence and retry conflicts', async () => {
