@@ -362,8 +362,13 @@ GoRouter routeConfig = GoRouter(
             GoRoute(
                 name: "Ajoute un equipement",
                 path: "add",
+                builder: (context, state) => const AddCatTool()),
+            GoRoute(
+                name: 'modifier equipement',
+                path: 'modifier/:id',
                 builder: (context, state) => AddCatTool(
-                      catTool: state.extra as CategorieTool,
+                      key: ValueKey(state.pathParameters['id']),
+                      documentId: state.pathParameters['id']!,
                     )),
           ]),
       //routes departements
