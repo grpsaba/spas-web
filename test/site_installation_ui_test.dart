@@ -434,6 +434,150 @@ void main() {
     expect(rebuilt, lessThanOrEqualTo(2));
   });
 
+  testWidgets(
+      'Organisation pages all eligible supervisors and searches across pages',
+      (tester) async {
+    await size(tester, 1100, 850);
+    final order = sample('one', InstallationStatus.draft, 'Sotuba', 'TONINO')
+      ..supervisor = null;
+    final controller = InstallationFormController();
+    final key = GlobalKey();
+    const names = [
+      'Adama Coulibaly',
+      'Aïssata Diarra',
+      'Alima Koné',
+      'Amadou Traoré',
+      'Binta Keïta',
+      'Daouda Touré',
+      'Fatou Sanogo',
+      'Ibrahim Diallo',
+      'Issa Camara',
+      'Kadiatou Maïga',
+      'Mamadou Sy',
+      'Mariam Cissé',
+      'Moussa Sidibé',
+      'Oumar Dembélé',
+      'Salif Sangaré',
+      'Seydou Kanté',
+      'Yacouba Konaté',
+    ];
+    final options = [
+      for (var i = 0; i < names.length; i++)
+        InstallationOption('s$i', names[i], {
+          'UID': 's$i',
+          'departmentId': 'security',
+          'firstName': names[i].split(' ').first,
+          'lastName': names[i].split(' ').last,
+          'phone': '76 00 00 ${10 + i}',
+          'code': 'SUP-${10 + i}',
+        }),
+      const InstallationOption(
+          'inactive', 'Inactif', {'departmentId': 'security', 'actif': false}),
+      const InstallationOption(
+          'portal', 'Portail', {'departmentId': 'security', 'isPortal': true}),
+      const InstallationOption('other', 'Autre', {'departmentId': 'cleaning'}),
+    ];
+    await tester.pumpWidget(RepaintBoundary(
+        key: key,
+        child: shell(
+            InstallationForm(
+                order: order,
+                enabled: true,
+                guided: true,
+                controller: controller,
+                departments: const ['security'],
+                zones: zones,
+                supervisors: options,
+                catalog: catalog),
+            scroll: true)));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> search(String query) async {
+      await tester.enterText(
+          find.descendant(
+              of: find.byType(Dialog), matching: find.byType(TextField)),
+          query);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(step(3));
+    expect(controller.validate(), isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('Superviseur manquant'), findsOneWidget);
+    await tap(find.text('Choisir').first);
+    expect(find.text('1–8 sur 17'), findsOneWidget);
+    expect(tester.getRect(find.text('SUP-17 · 76 00 00 17')).bottom,
+        lessThan(tester.getRect(find.byTooltip('Page suivante')).top));
+    await preview(tester, key, 'superviseurs-1100');
+    await tap(find.byTooltip('Page suivante'));
+    expect(find.text('Issa Camara'), findsOneWidget);
+    await tap(find.byTooltip('Page suivante'));
+    expect(find.text('17 sur 17'), findsOneWidget);
+    await tap(find.byTooltip('Page précédente'));
+    await search('konate yacouba');
+    expect(find.byTooltip('Page suivante'), findsNothing);
+    await tap(find.text('Yacouba Konaté'));
+    expect(order.supervisor?['UID'], 's16');
+    expect(controller.validate(), isTrue);
+    await tester.pumpAndSettle();
+
+    await tap(find.text('Yacouba Konaté'));
+    expect(find.text('17 sur 17'), findsOneWidget);
+    await tap(find.byTooltip('Fermer'));
+    await tap(find.text('Choisir'));
+    await search('SUP-26');
+    expect(find.text('Déjà sélectionné'), findsOneWidget);
+    await tap(find.text('Déjà sélectionné'));
+    expect(order.supervisor2, isNull);
+    await search('introuvable');
+    expect(find.text('Aucun résultat'), findsOneWidget);
+    await tap(find.byTooltip('Effacer la recherche'));
+    expect(find.text('1–8 sur 17'), findsOneWidget);
+    await search('76000014');
+    await tap(find.text('Binta Keïta'));
+    expect(order.supervisor2?['UID'], 's4');
+    await tap(find.byTooltip('Retirer le 2e superviseur'));
+    expect(order.supervisor2, isNull);
+    expect(order.supervisor?['UID'], 's16');
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [360.0, 900.0]) {
+    testWidgets('assignments are compact and searchable at $width',
+        (tester) async {
+      await size(tester, width, 900);
+      final key = GlobalKey();
+      final placed = sample(
+          'a', InstallationStatus.submitted, 'Villa', 'Client')
+        ..zone = {'name': 'Zone Est – Bamako et périphérie'}
+        ..supervisor2 = {'UID': 's2', 'firstName': 'Awa', 'lastName': 'Koné'};
+      final draft = sample('b', InstallationStatus.draft, 'Bureau', 'Client')
+        ..zone = null
+        ..supervisor = null;
+      await tester.pumpWidget(RepaintBoundary(
+          key: key,
+          child: shell(InstallationWorkspace(
+              orders: [placed, draft], ownerUid: 'me', onOpen: (_) {}))));
+      await tester.pumpAndSettle();
+      expect(find.text('Zone Est – Bamako et périphérie'), findsOneWidget);
+      expect(find.text('Ibrahim Diallo'), findsOneWidget);
+      expect(find.byTooltip('Superviseur · Ibrahim Diallo · Awa Koné'),
+          findsOneWidget);
+      await preview(tester, key, 'affectations-${width.toInt()}');
+      for (final query in ['est', 'DIALLO', 'kone']) {
+        await tester.enterText(find.byType(TextField), query);
+        await tester.pumpAndSettle();
+        expect(find.text('Villa'), findsOneWidget);
+        expect(find.text('Bureau'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('bureau list filters by view, status counter and search',
       (tester) async {
     await size(tester, 1440, 1080);

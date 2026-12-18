@@ -87,6 +87,11 @@ class InstallationOrderTile extends StatelessWidget {
                     ])),
                 const SizedBox(width: 12),
                 Expanded(
+                    flex: 4,
+                    child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: _Assignment(order, stacked: true))),
+                Expanded(
                     flex: 3,
                     child: Text(order.authorName,
                         maxLines: 1,
@@ -140,6 +145,7 @@ class InstallationOrderTile extends StatelessWidget {
                       const Icon(Icons.chevron_right,
                           size: 24, color: InstallationStyle.muted)
                     ]),
+                    _Assignment(order),
                     const SizedBox(height: 10),
                     Row(children: [
                       Flexible(child: InstallationStatusBadge(order.status)),
@@ -181,6 +187,69 @@ class InstallationOrderTile extends StatelessWidget {
         ));
   }
 }
+
+/// Keeps the assignment within the existing two-line table row.
+class _Assignment extends StatelessWidget {
+  const _Assignment(this.order, {this.stacked = false});
+  final InstallationOrder order;
+  final bool stacked;
+
+  @override
+  Widget build(BuildContext context) {
+    final zone = _zoneName(order);
+    final names = _supervisorNames(order);
+    final items = [
+      if (zone.isNotEmpty)
+        _item(Icons.map_outlined, zone, 'Zone · $zone', primary: stacked),
+      if (names.isNotEmpty)
+        _item(Icons.badge_outlined, names.first,
+            'Superviseur · ${names.join(' · ')}',
+            hasSecond: names.length > 1),
+    ];
+    if (stacked) {
+      return items.isEmpty
+          ? const Text('—', style: InstallationStyle.caption)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: items);
+    }
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(children: [
+          Flexible(child: items.first),
+          if (items.length == 2) ...[
+            const SizedBox(width: 12),
+            Flexible(flex: 2, child: items.last),
+          ],
+        ]));
+  }
+
+  Widget _item(IconData icon, String text, String description,
+          {bool hasSecond = false, bool primary = false}) =>
+      Tooltip(
+          message: description,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: InstallationStyle.muted),
+            const SizedBox(width: 5),
+            Flexible(
+                child: Text(text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: InstallationStyle.caption.copyWith(
+                        color: primary
+                            ? InstallationStyle.ink
+                            : InstallationStyle.muted))),
+            if (hasSecond) const Text(' +1', style: InstallationStyle.caption),
+          ]));
+}
+
+String _zoneName(InstallationOrder order) =>
+    order.zone?['name']?.toString().trim() ?? '';
+
+List<String> _supervisorNames(InstallationOrder order) => [
+      installationPersonName(order.supervisor),
+      installationPersonName(order.supervisor2),
+    ].where((name) => name.isNotEmpty).toList();
 
 /// One shortcut of the list.
 class _View {
@@ -278,7 +347,8 @@ class _InstallationWorkspaceState extends State<InstallationWorkspace> {
     _keys = [
       for (final o in widget.orders)
         installationNormalize(
-            '${o.siteName} ${o.clientName} ${o.bonNumber} ${installationBonLabel(o.bonNumber)} ${o.authorName} ${o.address}')
+            '${o.siteName} ${o.clientName} ${o.bonNumber} ${installationBonLabel(o.bonNumber)} ${o.authorName} ${o.address} '
+            '${_zoneName(o)} ${_supervisorNames(o).join(' ')}')
     ];
     _counts = {
       for (final view in _views) view.id: widget.orders.where(view.test).length
@@ -365,7 +435,7 @@ class _InstallationWorkspaceState extends State<InstallationWorkspace> {
     ];
     return LayoutBuilder(builder: (context, constraints) {
       final narrow = constraints.maxWidth < 680;
-      final desktop = constraints.maxWidth >= 760 && !widget.mobile;
+      final desktop = constraints.maxWidth >= 900 && !widget.mobile;
       final horizontal = narrow ? 16.0 : 32.0;
       final contentWidth =
           (constraints.maxWidth - 2 * horizontal).clamp(0.0, 1280.0);
@@ -718,6 +788,7 @@ class _TableHeader extends StatelessWidget {
       child: const Row(children: [
         Expanded(flex: 5, child: Text('SITE', style: _style)),
         SizedBox(width: 12),
+        Expanded(flex: 4, child: Text('AFFECTATION', style: _style)),
         Expanded(flex: 3, child: Text('INITIATEUR', style: _style)),
         Expanded(flex: 3, child: Text('STATUT', style: _style)),
         Expanded(flex: 2, child: Text('N° BON', style: _style)),

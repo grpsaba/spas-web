@@ -5,6 +5,7 @@ import 'installation_order.dart';
 import 'installation_ui.dart';
 import 'installation_catalog.dart';
 import 'installation_equipment_picker.dart';
+import 'installation_supervisor_picker.dart';
 
 const installationFormSteps = [
   'Site',
@@ -932,32 +933,9 @@ class _InstallationFormState extends State<InstallationForm> {
 
   List<Widget> _organisationStep() => [
         _grid([
-          _choice(
-              'zone',
-              'Zone',
-              Icons.map_outlined,
-              widget.zones,
-              order.zone?['codeZone'] as String?,
-              order.zone?['name'] as String? ?? '',
-              (value) => order.zone = value?.data,
-              missing: 'Zone manquante'),
-          _choice(
-              'supervisor:${order.departmentId}',
-              'Superviseur',
-              Icons.badge_outlined,
-              _supervisors,
-              order.supervisor?['UID'] as String?,
-              installationPersonName(order.supervisor),
-              (value) => order.supervisor = value?.data,
-              missing: 'Superviseur manquant'),
-          _choice(
-              'supervisor2:${order.departmentId}',
-              '2e superviseur',
-              Icons.badge_outlined,
-              _supervisors,
-              order.supervisor2?['UID'] as String?,
-              installationPersonName(order.supervisor2),
-              (value) => order.supervisor2 = value?.data),
+          _zone(),
+          _supervisor(),
+          _supervisor(secondary: true),
           TextFormField(
             key: _field('contractDate', 3).key,
             controller: _date,
@@ -1118,44 +1096,107 @@ class _InstallationFormState extends State<InstallationForm> {
                 color: InstallationStyle.muted)),
       ]));
 
-  Widget _choice(
-      String id,
-      String label,
-      IconData icon,
-      List<InstallationOption> options,
-      String? value,
-      String currentLabel,
-      ValueChanged<InstallationOption?> changed,
-      {String? missing}) {
-    final optional = missing == null;
-    var choices = options;
-    if (value != null && !choices.any((option) => option.id == value)) {
-      choices = [...options, InstallationOption(value, currentLabel)];
-    }
+  Widget _zone() {
+    final value = order.zone?['codeZone'] as String?;
+    final options = widget.zones;
     return DropdownButtonFormField<String>(
-      key: _field(id, 3).key,
+      key: _field('zone', 3).key,
       initialValue: value,
       isExpanded: true,
       itemHeight: 52,
-      decoration: InputDecoration(
-          labelText: label,
-          helperText: optional ? 'Facultatif' : null,
-          prefixIcon: Icon(icon, size: 22)),
+      decoration: const InputDecoration(
+          labelText: 'Zone', prefixIcon: Icon(Icons.map_outlined, size: 22)),
       autovalidateMode: _mode(3),
       validator: (value) =>
-          !optional && (value == null || value.isEmpty) ? missing : null,
+          value == null || value.isEmpty ? 'Zone manquante' : null,
       items: [
-        if (optional) const DropdownMenuItem(value: '', child: Text('Aucun')),
-        ...choices.map((option) => DropdownMenuItem(
-            value: option.id,
-            child: Text(option.label, overflow: TextOverflow.ellipsis))),
+        if (value != null && !options.any((option) => option.id == value))
+          DropdownMenuItem(
+              value: value, child: Text(order.zone?['name'] ?? '')),
+        for (final option in options)
+          DropdownMenuItem(
+              value: option.id,
+              child: Text(option.label, overflow: TextOverflow.ellipsis)),
       ],
-      onChanged: widget.enabled
-          ? (value) => _change(() => changed(value == ''
-              ? null
-              : choices.firstWhere((option) => option.id == value)))
-          : null,
+      onChanged: !widget.enabled
+          ? null
+          : (id) {
+              if (id == value) return;
+              _change(() =>
+                  order.zone = options.firstWhere((o) => o.id == id).data);
+            },
     );
+  }
+
+  Widget _supervisor({bool secondary = false}) {
+    final id = secondary ? 'supervisor2' : 'supervisor';
+    final label = secondary ? '2e superviseur' : 'Superviseur';
+    final current = secondary ? order.supervisor2 : order.supervisor;
+    final other = secondary ? order.supervisor : order.supervisor2;
+    var name = installationPersonName(current);
+    if (name.isEmpty && current?['UID'] != null) {
+      final saved = _supervisors.where((item) => item.id == current?['UID']);
+      if (saved.isNotEmpty) name = saved.first.label;
+    }
+    return FormField<String>(
+        key: _field('$id:${order.departmentId}', 3).key,
+        initialValue: current?['UID'] as String?,
+        enabled: widget.enabled,
+        autovalidateMode: _mode(3),
+        validator: (value) => !secondary && (value == null || value.isEmpty)
+            ? 'Superviseur manquant'
+            : null,
+        builder: (field) {
+          void select(InstallationOption? option) {
+            field.didChange(option?.id);
+            final data =
+                option == null ? null : {...option.data, 'UID': option.id};
+            _change(() {
+              if (secondary) {
+                order.supervisor2 = data;
+              } else {
+                order.supervisor = data;
+              }
+            });
+          }
+
+          Future<void> open() async {
+            FocusScope.of(context).unfocus();
+            final selected = await showDialog<InstallationOption>(
+                context: context,
+                builder: (_) => InstallationSupervisorDialog(
+                    title: label,
+                    options: _supervisors,
+                    selected: field.value,
+                    assigned: other?['UID'] as String?));
+            if (field.mounted && selected != null) select(selected);
+          }
+
+          return InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: widget.enabled ? open : null,
+              child: InputDecorator(
+                  decoration: InputDecoration(
+                      labelText: label,
+                      enabled: widget.enabled,
+                      errorText: field.errorText,
+                      helperText: secondary ? 'Facultatif' : null,
+                      prefixIcon: const Icon(Icons.badge_outlined, size: 22),
+                      suffixIcon: secondary && current != null && widget.enabled
+                          ? IconButton(
+                              tooltip: 'Retirer le 2e superviseur',
+                              onPressed: () => select(null),
+                              icon: const Icon(Icons.close, size: 20))
+                          : const Icon(Icons.search, size: 22)),
+                  child: Text(name.isEmpty ? 'Choisir' : name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 15,
+                          color: name.isEmpty
+                              ? InstallationStyle.muted
+                              : InstallationStyle.ink))));
+        });
   }
 
   /// Required when [missing] or [validator] is given; otherwise optional.
