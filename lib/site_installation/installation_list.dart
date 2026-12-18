@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'installation_assignment.dart';
 import 'installation_order.dart';
 import 'installation_ui.dart';
 
@@ -196,8 +197,8 @@ class _Assignment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final zone = _zoneName(order);
-    final names = _supervisorNames(order);
+    final zone = installationZoneName(order);
+    final names = installationSupervisorNames(order);
     final items = [
       if (zone.isNotEmpty)
         _item(Icons.map_outlined, zone, 'Zone · $zone', primary: stacked),
@@ -242,14 +243,6 @@ class _Assignment extends StatelessWidget {
             if (hasSecond) const Text(' +1', style: InstallationStyle.caption),
           ]));
 }
-
-String _zoneName(InstallationOrder order) =>
-    order.zone?['name']?.toString().trim() ?? '';
-
-List<String> _supervisorNames(InstallationOrder order) => [
-      installationPersonName(order.supervisor),
-      installationPersonName(order.supervisor2),
-    ].where((name) => name.isNotEmpty).toList();
 
 /// One shortcut of the list.
 class _View {
@@ -348,7 +341,7 @@ class _InstallationWorkspaceState extends State<InstallationWorkspace> {
       for (final o in widget.orders)
         installationNormalize(
             '${o.siteName} ${o.clientName} ${o.bonNumber} ${installationBonLabel(o.bonNumber)} ${o.authorName} ${o.address} '
-            '${_zoneName(o)} ${_supervisorNames(o).join(' ')}')
+            '${installationZoneName(o)} ${installationSupervisorNames(o).join(' ')}')
     ];
     _counts = {
       for (final view in _views) view.id: widget.orders.where(view.test).length

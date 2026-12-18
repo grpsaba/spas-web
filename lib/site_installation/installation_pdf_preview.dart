@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
+import 'installation_assignment.dart';
 import 'installation_order.dart';
 import 'installation_pdf.dart';
 import 'installation_ui.dart';
@@ -64,6 +65,8 @@ class _InstallationPdfPreviewState extends State<InstallationPdfPreview> {
         'date': (order.contractDate ?? order.createdAt)?.toIso8601String(),
         'site': order.siteName,
         'client': order.clientName,
+        'zone': installationZoneName(order),
+        'supervisors': installationSupervisorNames(order),
         'address': order.address,
         'phone': order.phone,
         'agents': [

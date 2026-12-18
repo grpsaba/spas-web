@@ -126,6 +126,18 @@ void main() {
     final refreshed = pending();
     expect(refreshed, isNot(same(original)));
     await tester.runAsync(() => refreshed);
+    for (final update in [
+      () => document.zone = {'name': 'Nord'},
+      () => document.supervisor = {'firstName': 'Ali'},
+      () => document.supervisor2 = {'lastName': 'Diallo'},
+    ]) {
+      final previous = pending();
+      update();
+      await display();
+      expect(pending(), isNot(same(previous)));
+      await tester.runAsync(() => pending());
+      await tester.pumpAndSettle();
+    }
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

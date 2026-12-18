@@ -3,6 +3,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import 'installation_assignment.dart';
 import 'installation_order.dart';
 
 class InstallationPdf {
@@ -17,6 +18,8 @@ class InstallationPdf {
 
   static Future<Uint8List> build(InstallationOrder order,
       {bool preview = false}) async {
+    final zone = installationZoneName(order);
+    final supervisors = installationSupervisorNames(order);
     final official = isPrintable(order);
     if (!official && !preview) {
       throw StateError('Valider les informations avant d’imprimer le bon.');
@@ -210,12 +213,16 @@ class InstallationPdf {
                         strong: true),
                     info('CLIENT', order.clientName),
                     info('ADRESSE', order.address),
+                    if (zone.isNotEmpty) info('ZONE', zone),
                   ])),
                   pw.SizedBox(width: 16),
                   pw.Expanded(
                       child: pw.Column(children: [
                     info('DATE DE MISE EN PLACE', dateLabel),
                     info('SITE', order.siteName),
+                    if (supervisors.isNotEmpty)
+                      info(supervisors.length > 1 ? 'SUPERVISEURS' : 'SUPERVISEUR',
+                          supervisors.join('\n')),
                     if (order.phone.isNotEmpty) info('CONTACT', order.phone),
                   ])),
                 ])),
