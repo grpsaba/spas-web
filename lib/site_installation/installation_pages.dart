@@ -99,6 +99,7 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
   InstallationOrder? _order;
   Map<String, List<InstallationOption>> _options = {};
   Stream<QuerySnapshot<Map<String, dynamic>>>? _events;
+  Stream<List<InstallationOption>>? _equipmentCatalog;
   String? _error;
   bool _busy = false;
   bool _persisted = false;
@@ -126,14 +127,16 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
       final order = widget.id == 'nouveau'
           ? _service.newDraft()
           : await _service.one(widget.id);
-      // Read-only requests do not need the zones, supervisors and catalogue.
-      final options = _service.canEdit(order)
+      final editable = _service.canEdit(order);
+      final options = editable
           ? await _service.options(order)
           : const <String, List<InstallationOption>>{};
       if (!mounted) return;
       setState(() {
         _order = order;
         _options = options;
+        _equipmentCatalog =
+            editable ? _service.watchEquipmentCatalog(order) : null;
         _error = null;
         _persisted = widget.id != 'nouveau';
         _dirty = false;
@@ -189,6 +192,14 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
     _persisted = true;
     _dirty = false;
     if (mounted) setState(() => _formVersion++);
+  }
+
+  Future<void> _saveFromForm() async {
+    if (_busy) return;
+    if (_order!.status == InstallationStatus.approved && !await _checkForm()) {
+      return;
+    }
+    await _run(_save, success: 'Enregistré');
   }
 
   /// Required fields are checked in the form before any write.
@@ -368,32 +379,7 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
                                     visible: _tab == _requestTab,
                                     maintainState: true,
                                     child: editable
-                                        ? InstallationForm(
-                                            key: ValueKey(
-                                                '${order.id}_$_formVersion'),
-                                            order: order,
-                                            enabled: !_busy,
-                                            guided: true,
-                                            showNavigation: false,
-                                            controller: _form,
-                                            departments: _service.departments,
-                                            zones:
-                                                _options['zones'] ?? const [],
-                                            supervisors:
-                                                _options['supervisors'] ??
-                                                    const [],
-                                            catalog:
-                                                _options['catalog'] ?? const [],
-                                            onChanged: () {
-                                              if (!_dirty) {
-                                                setState(() => _dirty = true);
-                                              }
-                                            },
-                                            createEquipment: (label,
-                                                    department) =>
-                                                _service.createEquipment(
-                                                    order, label, department),
-                                          )
+                                        ? _editableForm(order)
                                         : InstallationReadOnly(order)),
                                 if (_tab == _signedTab) _attachments(order),
                                 if (_tab == _followTab) _discussion(order),
@@ -412,6 +398,67 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
               listenable: _form, builder: (context, _) => _actionBar(order)),
         ]);
       });
+
+  Widget _editableForm(InstallationOrder order) =>
+      StreamBuilder<List<InstallationOption>>(
+        stream: _equipmentCatalog,
+        builder: (context, snapshot) {
+          final catalog = snapshot.data ?? const <InstallationOption>[];
+          return ListenableBuilder(
+            listenable: _form,
+            child: InstallationForm(
+              key: ValueKey('${order.id}_$_formVersion'),
+              order: order,
+              enabled: !_busy,
+              guided: true,
+              showNavigation: false,
+              controller: _form,
+              departments: _service.departments,
+              zones: _options['zones'] ?? const [],
+              supervisors: _options['supervisors'] ?? const [],
+              catalog: catalog,
+              onChanged: () {
+                if (!_dirty) setState(() => _dirty = true);
+              },
+              createEquipment: (label, department) =>
+                  _service.createEquipment(order, label, department),
+            ),
+            builder: (context, child) {
+              final count = catalog
+                  .where((equipment) =>
+                      equipment.data['departmentId'] == order.departmentId)
+                  .length;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_form.step == 2) ...[
+                    if (snapshot.hasError)
+                      InstallationNotice(
+                        tone: InstallationTone.error,
+                        message: 'Catalogue indisponible · '
+                            '${installationErrorMessage(snapshot.error!)}',
+                        action: TextButton(
+                          onPressed: () => setState(() => _equipmentCatalog =
+                              _service.watchEquipmentCatalog(order)),
+                          child: const Text('Réessayer'),
+                        ),
+                      )
+                    else
+                      Text(
+                        snapshot.hasData
+                            ? '$count ${count == 1 ? 'équipement disponible' : 'équipements disponibles'} · ${order.serviceLabel}'
+                            : 'Chargement du catalogue…',
+                        style: InstallationStyle.caption,
+                      ),
+                    const SizedBox(height: 8),
+                  ],
+                  child!,
+                ],
+              );
+            },
+          );
+        },
+      );
 
   Widget _header(InstallationOrder order, bool compact) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -485,11 +532,28 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
           InstallationAction('Valider', _approve, icon: Icons.check_circle);
     }
     if (reviewer && status == InstallationStatus.approved) {
-      primary = InstallationAction(
+      final handover = InstallationAction(
           'Bon remis',
           () => _move(InstallationStatus.awaitingSignature,
               success: 'Remise confirmée'),
           icon: Icons.handshake_outlined);
+      primary = handover;
+      if (_tab == _pdfTab) {
+        primary = InstallationAction(
+            'Modifier le bon', () => _openTab(_requestTab),
+            icon: Icons.edit_outlined);
+      }
+      if (_tab == _requestTab) {
+        if (_form.step > 0) {
+          back =
+              InstallationAction('Retour', _form.back, icon: Icons.arrow_back);
+        }
+        if (!_form.isLast) {
+          primary = InstallationAction('Suivant', _form.next,
+              icon: Icons.arrow_forward);
+        }
+      }
+      if (primary != handover) secondary.add(handover);
     }
     if (reviewer && status == InstallationStatus.awaitingSignature) {
       primary = InstallationAction(
@@ -531,8 +595,7 @@ class _InstallationDetailPageState extends State<InstallationDetailPage> {
         back: back,
         secondary: secondary,
         save: editable
-            ? InstallationAction(
-                'Enregistrer', () => _run(_save, success: 'Enregistré'),
+            ? InstallationAction('Enregistrer', _saveFromForm,
                 icon: Icons.save_outlined)
             : null,
         status: !editable

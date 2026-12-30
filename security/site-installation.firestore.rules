@@ -89,7 +89,9 @@ service cloud.firestore {
       return changed.hasOnly(bmpsContentKeys()) &&
         (next.status != 'submitted' || bmpsComplete(next)) &&
         (next.status == old.status || (old.status in ['draft', 'changesRequested'] && next.status == 'submitted')) &&
-        ((bmpsWeb(old, 'validation') && bmpsWeb(next, 'validation') && old.status in ['draft', 'changesRequested', 'submitted']) ||
+        ((bmpsWeb(old, 'validation') && bmpsWeb(next, 'validation') &&
+          (old.status in ['draft', 'changesRequested', 'submitted'] ||
+            (old.status == 'approved' && bmpsOperational(next)))) ||
           (bmpsOwner(old) && bmpsOwner(next) && old.status in ['draft', 'changesRequested'] && next.bonNumber == old.bonNumber));
     }
     function bmpsAllocatedNumber(id, next) {
