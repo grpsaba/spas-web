@@ -258,6 +258,17 @@ class MenuItemModel {
       section: MenuSection.pointage,
     ),
     MenuItemModel(
+      icon: HugeIcons.strokeRoundedFingerPrintScan,
+      configKey: 'labo_f501',
+      title: "Labo F501",
+      route: "/labo-f501",
+      index: 24,
+      // Visibility comes from adminOnly; the module is not checked then.
+      moduleName: ModuleName.ERROR_LOG,
+      section: MenuSection.pointage,
+      adminOnly: true,
+    ),
+    MenuItemModel(
       icon: HugeIcons.strokeRoundedMobileSecurity,
       configKey: 'config_mobile',
       title: "Config Mobile",

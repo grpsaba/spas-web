@@ -11,6 +11,7 @@ import 'package:spas_web/agent/import_agent.dart';
 import 'package:spas_web/error_logs/models/error_log_model.dart';
 import 'package:spas_web/error_logs/pages/error_log_detail_page.dart';
 import 'package:spas_web/error_logs/pages/error_logs_list_page.dart';
+import 'package:spas_web/labo_f501/pages/labo_f501_page.dart';
 import 'package:spas_web/model.dart';
 import 'package:spas_web/notes/imprime_rapport.dart';
 import 'package:spas_web/notes/note_list.dart';
@@ -458,6 +459,11 @@ GoRouter routeConfig = GoRouter(
         name: "suivi géolocalisation",
         path: "/suivi-geolocalisation",
         builder: (context, state) => const GeoTrackingPage(),
+      ),
+      GoRoute(
+        name: "labo F501",
+        path: "/labo-f501",
+        builder: (context, state) => const LaboF501Page(),
       ),
       GoRoute(
         name: "configuration mobile",
